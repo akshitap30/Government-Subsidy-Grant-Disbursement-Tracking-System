@@ -15,6 +15,7 @@ export function RegistrationPage() {
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!location.state || !location.district) return
     const { password, ...profile } = Object.fromEntries(new FormData(event.currentTarget))
     setError('')
     setBusy(true)
@@ -47,7 +48,7 @@ export function RegistrationPage() {
         <Input label="Password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required />
         <p className="text-sm text-slate-600 sm:col-span-2">Use at least 12 characters and no more than 72 UTF-8 bytes.</p>
         {error && <p role="alert" className="text-sm text-rose-700 sm:col-span-2">{error}</p>}
-        <Button type="submit" isLoading={busy} disabled={busy}>Create account</Button>
+        <Button type="submit" isLoading={busy} disabled={busy || !location.state || !location.district}>Create account</Button>
       </form>
       <Link className="mt-4 inline-block text-sm text-blue-700 underline" to="/login">Back to sign in</Link>
     </section>

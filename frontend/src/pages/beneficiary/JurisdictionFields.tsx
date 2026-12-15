@@ -1,17 +1,42 @@
 import { useQuery } from '@tanstack/react-query'
+import axios from 'axios'
 import { apiClient, getErrorMessage } from '@/api/client'
 import type { ApiResponse } from '@/types/api'
 
 interface District { state: string; district: string }
 
+export function useJurisdictionDirectory() {
+  return useQuery({
+    queryKey: ['jurisdiction-directory'],
+    queryFn: async ({ signal }) => {
+      let response
+      try {
+        response = await axios.get<ApiResponse<District[]>>('/api/v1/jurisdictions', {
+          baseURL: apiClient.defaults.baseURL,
+          timeout: 25_000,
+          signal,
+        })
+      } catch (error) {
+        if (axios.isAxiosError(error) && (!error.response || error.response.status >= 500 || error.response.status === 429)) {
+          throw new Error('The location service is temporarily unavailable. Try loading locations again.')
+        }
+        throw new Error('The location directory could not be loaded.')
+      }
+      if (!Array.isArray(response.data?.data)) throw new Error('The location service returned an invalid response.')
+      return response.data.data
+    },
+    // Retry read-only requests while Render wakes up, including after a proxy timeout.
+    retry: (count, error) => count < 8 && error.message.startsWith('The location service is temporarily unavailable.'),
+    retryDelay: 3_000,
+    staleTime: 5 * 60_000,
+  })
+}
+
 export function JurisdictionFields({ state, district, onChange, allowSaved = false }: District & {
   onChange: (state: string, district: string) => void
   allowSaved?: boolean
 }) {
-  const directory = useQuery({
-    queryKey: ['jurisdiction-directory'],
-    queryFn: async () => (await apiClient.get<ApiResponse<District[]>>('/api/v1/jurisdictions')).data.data,
-  })
+  const directory = useJurisdictionDirectory()
   const states = [...new Set([...(allowSaved && state ? [state] : []), ...(directory.data ?? []).map(row => row.state)])]
   const districts = [...new Set([...(allowSaved && district ? [district] : []),
     ...(directory.data ?? []).filter(row => row.state === state).map(row => row.district)])]
@@ -19,17 +44,20 @@ export function JurisdictionFields({ state, district, onChange, allowSaved = fal
 
   return <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-sm font-medium">State or union territory
-      <select className={field} name="state" required aria-disabled={states.length === 0} value={state} onChange={event => onChange(event.target.value, '')}>
-        <option value="">Select state</option>{states.map(value => <option key={value}>{value}</option>)}
+      <select className={field} name="state" required disabled={states.length === 0} value={state} onChange={event => onChange(event.target.value, '')}>
+        <option value="">{directory.isPending ? 'Loading states…' : states.length ? 'Select state' : 'No states available'}</option>{states.map(value => <option key={value}>{value}</option>)}
       </select>
     </label>
     <label className="text-sm font-medium">District
-      <select className={field} name="district" required aria-disabled={!state || districts.length === 0} value={district} onChange={event => onChange(state, event.target.value)}>
+      <select className={field} name="district" required disabled={!state || districts.length === 0} value={district} onChange={event => onChange(state, event.target.value)}>
         <option value="">{state ? "Select district" : "Select a state first"}</option>{districts.map(value => <option key={value}>{value}</option>)}
       </select>
     </label>
-    {directory.isPending && <p role="status" className="text-sm">Loading jurisdictions…</p>}
-    {directory.isError && <p role="alert" className="text-sm text-rose-700">{getErrorMessage(directory.error)}</p>}
-    {directory.data?.length === 0 && <p role="status" className="text-sm">The jurisdiction directory has yet to be configured.</p>}
+    {directory.isPending && <p role="status" className="text-sm sm:col-span-2">Loading locations. This may take a moment if the server is starting.</p>}
+    {(directory.isError || directory.data?.length === 0) && <div className="text-sm sm:col-span-2">
+      <p role="alert" className="text-rose-700">{directory.error ? getErrorMessage(directory.error) : 'No locations are available in the directory.'}</p>
+      <button type="button" className="text-blue-700 underline" disabled={directory.isFetching}
+        onClick={() => void directory.refetch()}>{directory.isFetching ? 'Loading locations…' : 'Retry loading locations'}</button>
+    </div>}
   </div>
 }
