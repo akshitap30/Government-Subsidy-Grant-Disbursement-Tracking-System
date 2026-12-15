@@ -15,8 +15,9 @@ export function RegistrationPage() {
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!location.state || !location.district) return
-    const { password, ...profile } = Object.fromEntries(new FormData(event.currentTarget))
+    const form = event.currentTarget
+    if (!location.state || !location.district || !form.reportValidity()) return
+    const { password, ...profile } = Object.fromEntries(new FormData(form))
     setError('')
     setBusy(true)
     try {
