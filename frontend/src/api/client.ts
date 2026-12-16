@@ -46,7 +46,7 @@ apiClient.interceptors.response.use(
         errorMessage = error.message
       }
     }
-    return Promise.reject(new Error(errorMessage))
+    return Promise.reject(new Error(errorMessage, { cause: error }))
   }
 )
 

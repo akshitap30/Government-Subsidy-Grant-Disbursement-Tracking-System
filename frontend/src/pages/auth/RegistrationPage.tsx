@@ -1,27 +1,32 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import axios from 'axios'
 import { apiClient, getErrorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { JurisdictionFields } from '@/pages/beneficiary/JurisdictionFields'
-import { useAuth } from '@/context/AuthContext'
+import { useAuth, waitForAuthService } from '@/context/AuthContext'
 import { Input } from '@/components/ui/Input'
 
 export function RegistrationPage() {
   const navigate = useNavigate()
   const { signIn } = useAuth()
   const [location, setLocation] = useState({ state: '', district: '' })
-  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState('')
+  const busy = Boolean(progress)
   const [error, setError] = useState('')
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    if (!location.state || !location.district || !form.reportValidity()) return
+    if (busy || !location.state || !location.district || !form.reportValidity()) return
     const { password, ...profile } = Object.fromEntries(new FormData(form))
     setError('')
-    setBusy(true)
+    setProgress('Connecting to the account service…')
     try {
-      await apiClient.post('/api/v1/auth/register', { profile, password })
+      await waitForAuthService()
+      setProgress('Creating your account…')
+      await apiClient.post('/api/v1/auth/register', { profile, password }, { timeout: 45_000 })
+      setProgress('Signing you in…')
       try {
         await signIn(String(profile.email).trim(), String(password), 'BENEFICIARY')
         navigate('/', { replace: true })
@@ -29,9 +34,14 @@ export function RegistrationPage() {
         navigate('/login', { replace: true, state: { registered: true, email: profile.email } })
       }
     } catch (failure) {
-      setError(getErrorMessage(failure))
+      const cause = failure instanceof Error ? failure.cause : undefined
+      if (axios.isAxiosError(cause) && (!cause.response || cause.response.status >= 500)) {
+        setError('We couldn’t confirm whether your account was created. Try signing in with the email and password you entered. If sign-in fails, return here and try again.')
+      } else {
+        setError(getErrorMessage(failure))
+      }
     } finally {
-      setBusy(false)
+      setProgress('')
     }
   }
 
@@ -49,6 +59,7 @@ export function RegistrationPage() {
         <Input label="Password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} required />
         <p className="text-sm text-slate-600 sm:col-span-2">Use at least 12 characters and no more than 72 UTF-8 bytes.</p>
         {error && <p role="alert" className="text-sm text-rose-700 sm:col-span-2">{error}</p>}
+        {progress && <p role="status" className="text-sm text-slate-600 sm:col-span-2">{progress}</p>}
         <Button type="submit" isLoading={busy} disabled={busy || !location.state || !location.district}>Create account</Button>
       </form>
       <Link className="mt-4 inline-block text-sm text-blue-700 underline" to="/login">Back to sign in</Link>
